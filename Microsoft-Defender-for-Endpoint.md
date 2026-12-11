@@ -94,6 +94,88 @@ DeviceProcessEvents
 ## DeviceEvents
 
 ## DeviceFileEvents
+```kql
+// Define available time options
+let LookBack = 1d;
+let StartTime = datetime(2026-08-01);
+let EndTime = datetime(2026-08-03);
+// Define tracker and investigation values
+let SubmittedByValue = "<Analyst Name>";
+let ComputerNameValue = "<DeviceName>";
+let UserName = "<AccountName>";
+// Define strings to search for
+let SearchTerms = dynamic([
+"microsoft",
+"google"
+]);
+// Search Microsoft Defender file activity telemetry
+DeviceFileEvents
+// Relative time option
+| where Timestamp >= ago(LookBack)
+// Alternate fixed time option
+// Comment out the relative time filter above and uncomment this line when needed
+// | where Timestamp between (StartTime .. EndTime)
+// Limit results to activity associated with the specified account
+| where InitiatingProcessAccountName has UserName
+// Limit results to activity associated with the specified system
+| where DeviceName has ComputerNameValue
+// Search file and initiating process context for any value in SearchTerms
+| where FileName has_any (SearchTerms)
+or FolderPath has_any (SearchTerms)
+or InitiatingProcessCommandLine has_any (SearchTerms)
+or InitiatingProcessFileName has_any (SearchTerms)
+// Sort using the native Timestamp before project removes the field
+// This ensures the newest file activity appears first
+| order by Timestamp desc
+// Format results using the tracker column names and order
+| project
+// Analyst submitting or documenting the evidence
+SubmittedBy = SubmittedByValue,
+// Date this evidence record was added in MM/DD/YYYY format
+DateAdded = format_datetime(now(), "MM/dd/yyyy"),
+// Initial review or workflow status
+StatusTag = "Under Investigation",
+// Endpoint where the file activity occurred
+SystemName = DeviceName,
+// UTC event timestamp including hours, minutes, and seconds
+// Example: 2026-11-16T19:45:32Z
+DateTimeUTC = strcat(
+format_datetime(Timestamp, "yyyy-MM-dd"),
+"T",
+format_datetime(Timestamp, "HH"),
+":",
+format_datetime(Timestamp, "mm"),
+":",
+format_datetime(Timestamp, "ss"),
+"Z"
+),
+// Identifies the telemetry or event type
+TimestampType = "File Activity",
+// Consolidate key file context into a single Activity field
+Activity = strcat(
+"Action: ", ActionType, " | ",
+"FileName: ", FileName, " | ",
+"FolderPath: ", FolderPath, " | ",
+"FileSize: ", tostring(FileSize), " bytes | ",
+"Process: ", InitiatingProcessFileName, " (", InitiatingProcessCommandLine, ") | ",
+"User: ", InitiatingProcessAccountName, " | ",
+"PID: ", tostring(InitiatingProcessId)
+),
+// Defender table providing the evidence
+EvidenceSource = "MDE - DeviceFileEvents",
+// Additional evidence details
+DetailsComments = "",
+// Placeholder for ATT&CK technique or sub-technique
+ATTCKAlignment = "",
+// Size of the affected file in bytes
+SizeBytes = FileSize,
+// SHA256 of the affected file when available, otherwise SHA1
+Hash = iff(isnotempty(SHA256), SHA256, SHA1),
+// Account associated with the initiating process
+OwnerAccount = InitiatingProcessAccountName,
+// Placeholder for analyst observations
+Notes = ""
+```
 
 ## DeviceNetworkEvents - URL First
 ```kql
