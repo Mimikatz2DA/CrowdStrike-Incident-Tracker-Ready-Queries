@@ -9,7 +9,7 @@ This page serves as a skeleton for a Jypter Notebook interacting with ADX. You w
 ## Cell #1 - Prepping and Setting Parameters
 ```kql
 # ============================================================
-# AZURE THREAT HUNTING FRAMEWORK
+# AWS INVESTIGATIONS
 # Libraries + Investigation Variables
 # ============================================================
 
