@@ -1,262 +1,186 @@
-# Microsoft Defender for Endpoint (MDE) Queries
+# Skeleton Jypter Notebook
 
 ## Purpose
 
-This page contains KQL queries designed to populate the CrowdStrike Incident Response Tracker using Microsoft Defender for Endpoint advanced hunting tables. Each query is structured to extract high-signal fields and format them for direct use in the tracker’s Timeline, Systems, Accounts, Host Indicators, and Network Indicators tabs.
-
-The queries prioritize the most relevant context first (especially in concatenated Activity fields) and use the timestamp format `YY-MM-DDTHH-MM-SSZ`. They are intended as starting points that can be refined for specific investigations.
+This page serves as a skeleton for a Jypter Notebook interacting with ADX. You would obviously customize to your needs and include more queries than just the sample query provided.
 
 ---
 
-## DeviceProcessEvents
-
+## Cell #1 - Prepping and Setting Parameters
 ```kql
-// Define available time options
-let LookBack = 1d;
-let StartTime = datetime(2026-08-01);
-let EndTime = datetime(2026-08-03);
-// Define tracker and investigation values
-let SubmittedByValue = "<Analyst Name>";
-let ComputerNameValue = "<DeviceName>";
-let UserName = "<AccountName>";
-// Define strings to search for
-let SearchTerms = dynamic([
-    "curl",
-    "powershell"
-]);
-// Search Microsoft Defender process creation telemetry
-DeviceProcessEvents
-// Relative time option
-| where Timestamp >= ago(LookBack)
-// Alternate fixed time option
-// Comment out the relative time filter above and uncomment this line when needed
-// | where Timestamp between (StartTime .. EndTime)
-// Limit results to activity associated with the specified account
-| where AccountName has UserName
-// Limit results to activity associated with the specified system
-| where DeviceName has ComputerNameValue
-// Search the referenced columns for any value in SearchTerms
-| where ProcessCommandLine has_any (SearchTerms)
-    or InitiatingProcessCommandLine has_any (SearchTerms)
-    or FileName has_any (SearchTerms)
-    or InitiatingProcessFileName has_any (SearchTerms)
-    or FolderPath has_any (SearchTerms)
-// Sort using the native Timestamp before project removes the field
-// This ensures the newest process activity appears first
-| order by Timestamp desc
-// Format results using the tracker column names and order
-| project
-    // Analyst submitting or documenting the evidence
-    SubmittedBy = SubmittedByValue,
-    // Date this evidence record was added in MM/DD/YYYY format
-    DateAdded = format_datetime(now(), "MM/dd/yyyy"),
-    // Initial review or workflow status
-    StatusTag = "Under Investigation",
-    // Endpoint where the process executed
-    SystemName = DeviceName,
-    // UTC event timestamp including hours, minutes, and seconds
-    // Example: 2026-11-16T19:45:32Z
-    DateTimeUTC = strcat(
-        format_datetime(Timestamp, "yyyy-MM-dd"),
-        "T",
-        format_datetime(Timestamp, "HH"),
-        ":",
-        format_datetime(Timestamp, "mm"),
-        ":",
-        format_datetime(Timestamp, "ss"),
-        "Z"
-    ),
-    // Identifies the telemetry or event type
-    TimestampType = "Process Creation",
-    // Consolidate key process context into a single Activity field
-    Activity = strcat(
-        ProcessCommandLine, " | ",
-        "Parent: ", InitiatingProcessFileName, " (", InitiatingProcessCommandLine, ") | ",
-        "User: ", AccountName, " | ",
-        "PID: ", tostring(ProcessId)
-    ),
-    // Defender table providing the evidence
-    EvidenceSource = "MDE - DeviceProcessEvents",
-    // Additional evidence details for the process executable
-    DetailsComments = "",
-    // Placeholder for ATT&CK technique or sub-technique
-    ATTCKAlignment = "",
-    // Placeholder for file size
-    SizeBytes = "",
-    // SHA256 of the process image when available
-    Hash = SHA256,
-    // Account associated with the process execution
-    OwnerAccount = AccountName,
-    // Placeholder for analyst observations
-    Notes = ""
+# ============================================================
+# AZURE THREAT HUNTING FRAMEWORK
+# Required Libraries and Investigation Variables
+# ============================================================
+from azure.identity import InteractiveBrowserCredential
+from azure.kusto.data import KustoClient, KustoConnectionStringBuilder, ClientRequestProperties
+from IPython.display import display
+import pandas as pd
+from pathlib import Path
+from datetime import datetime
+# ============================================================
+# INVESTIGATION TARGETS
+# ============================================================
+# Supports a single IP or multiple IPs
+TargetIP = ["8.8.8.8", "1.1.1.1"]
+# Supports a single username or multiple usernames
+TargetUser = [
+    "fakeuser123",
+    "fakeuser321"
+]
+# Investigation timeframe (UTC)
+StartTime = "2026-12-01T00:00:00Z"
+EndTime = "2026-12-02T00:00:00Z"
+# ============================================================
+# NORMALIZE INVESTIGATION TARGETS
+# ============================================================
+# Normalize IP addresses
+ip_list = [TargetIP] if isinstance(TargetIP, str) else list(TargetIP)
+ip_list = list(dict.fromkeys(ip.strip() for ip in ip_list if ip and ip.strip()))
+if not ip_list:
+    raise ValueError("TargetIP must contain at least one IP address.")
+TargetIPs = ",".join(ip_list)
+# Normalize usernames
+user_list = [TargetUser] if isinstance(TargetUser, str) else list(TargetUser)
+user_list = list(dict.fromkeys(user.strip() for user in user_list if user and user.strip()))
+TargetUsers = ",".join(user_list)
+# ============================================================
+# OUTPUT DIRECTORY
+# ============================================================
+hunt_date = datetime.now().strftime("%Y-%m-%d")
+output_dir = Path(f"{hunt_date}-AWS-Hunt")
+output_dir.mkdir(parents=True, exist_ok=True)
+# Display investigation configuration
+print(f"Target IPs ({len(ip_list)}): {TargetIPs}")
+print(f"Target Users ({len(user_list)}): {TargetUsers}")
+print(f"Investigation Window: {StartTime} to {EndTime} (exclusive)")
+print(f"Output Directory: {output_dir.resolve()}")
+```
+## Cell #2 - Connects to ADX
+```kql
+# ============================================================
+# ADX CONNECTION
+# Purpose:
+# Authenticate using organizational credentials and establish a connection to Azure Data Explorer.
+# Execute once per notebook session.
+# ============================================================
+Cluster = “<YOUR CLUSTER URL>”
+database = "SentinelDB"
+
+# Authenticate using browser-based organizational login
+credential = InteractiveBrowserCredential()
+
+# Create ADX connection
+connection = KustoConnectionStringBuilder.with_azure_token_credential(
+    cluster,
+    credential
+)
+
+# Initialize Kusto client
+client = KustoClient(connection)
+
+# Verify connectivity and database access
+client.execute(database, ".show version")
+
+print("Successfully authenticated and connected to ADX.")
 ```
 
-## DeviceEvents
-
-## DeviceFileEvents
+## Cell #3 - Runs a Sample Query
 ```kql
-// Define available time options
-let LookBack = 1d;
-let StartTime = datetime(2026-08-01);
-let EndTime = datetime(2026-08-03);
-// Define tracker and investigation values
-let SubmittedByValue = "<Analyst Name>";
-let ComputerNameValue = "<DeviceName>";
-let UserName = "<AccountName>";
-// Define strings to search for
-let SearchTerms = dynamic([
-"microsoft",
-"google"
-]);
-// Search Microsoft Defender file activity telemetry
-DeviceFileEvents
-// Relative time option
-| where Timestamp >= ago(LookBack)
-// Alternate fixed time option
-// Comment out the relative time filter above and uncomment this line when needed
-// | where Timestamp between (StartTime .. EndTime)
-// Limit results to activity associated with the specified account
-| where InitiatingProcessAccountName has UserName
-// Limit results to activity associated with the specified system
-| where DeviceName has ComputerNameValue
-// Search file and initiating process context for any value in SearchTerms
-| where FileName has_any (SearchTerms)
-or FolderPath has_any (SearchTerms)
-or InitiatingProcessCommandLine has_any (SearchTerms)
-or InitiatingProcessFileName has_any (SearchTerms)
-// Sort using the native Timestamp before project removes the field
-// This ensures the newest file activity appears first
-| order by Timestamp desc
-// Format results using the tracker column names and order
-| project
-// Analyst submitting or documenting the evidence
-SubmittedBy = SubmittedByValue,
-// Date this evidence record was added in MM/DD/YYYY format
-DateAdded = format_datetime(now(), "MM/dd/yyyy"),
-// Initial review or workflow status
-StatusTag = "Under Investigation",
-// Endpoint where the file activity occurred
-SystemName = DeviceName,
-// UTC event timestamp including hours, minutes, and seconds
-// Example: 2026-11-16T19:45:32Z
-DateTimeUTC = strcat(
-format_datetime(Timestamp, "yyyy-MM-dd"),
-"T",
-format_datetime(Timestamp, "HH"),
-":",
-format_datetime(Timestamp, "mm"),
-":",
-format_datetime(Timestamp, "ss"),
-"Z"
-),
-// Identifies the telemetry or event type
-TimestampType = "File Activity",
-// Consolidate key file context into a single Activity field
-Activity = strcat(
-"Action: ", ActionType, " | ",
-"FileName: ", FileName, " | ",
-"FolderPath: ", FolderPath, " | ",
-"FileSize: ", tostring(FileSize), " bytes | ",
-"Process: ", InitiatingProcessFileName, " (", InitiatingProcessCommandLine, ") | ",
-"User: ", InitiatingProcessAccountName, " | ",
-"PID: ", tostring(InitiatingProcessId)
-),
-// Defender table providing the evidence
-EvidenceSource = "MDE - DeviceFileEvents",
-// Additional evidence details
-DetailsComments = "",
-// Placeholder for ATT&CK technique or sub-technique
-ATTCKAlignment = "",
-// Size of the affected file in bytes
-SizeBytes = FileSize,
-// SHA256 of the affected file when available, otherwise SHA1
-Hash = iff(isnotempty(SHA256), SHA256, SHA1),
-// Account associated with the initiating process
-OwnerAccount = InitiatingProcessAccountName,
-// Placeholder for analyst observations
-Notes = ""
+# ============================================================
+# AWS RUNINSTANCES
+# ADX ACCESS: READ-ONLY
+# ============================================================
+import pandas as pd
+from pathlib import Path
+from azure.kusto.data import ClientRequestProperties
+# ============================================================
+# VALIDATE PARAMETERS
+# ============================================================
+assert isinstance(TargetIPs, str) and TargetIPs, "Run Cell #1 first: TargetIPs is missing or empty."
+assert isinstance(TargetUsers, str), "TargetUsers must be a string."
+print(f"Using TargetIPs: {TargetIPs}")
+print(f"Using TargetUsers: {TargetUsers}")
+# ============================================================
+# ADX REQUEST PARAMETERS
+# ============================================================
+properties = ClientRequestProperties()
+properties.set_parameter("StartTime", StartTime)
+properties.set_parameter("EndTime", EndTime)
+properties.set_parameter("TargetIPs", TargetIPs)
+properties.set_parameter("TargetUsers", TargetUsers)
+# ============================================================
+# KQL QUERY
+# ============================================================
+query = r"""
+declare query_parameters(StartTime:datetime, EndTime:datetime, TargetIPs:string, TargetUsers:string);
+let IPList = split(TargetIPs, ",");
+let UserList = split(TargetUsers, ",");
+AWSCloudTrail
+| where TimeGenerated >= StartTime and TimeGenerated < EndTime
+| where EventSource == "ec2.amazonaws.com"
+| where EventName == "RunInstances"
+| where (isnotempty(TargetIPs) and SourceIpAddress in (IPList))
+    or (isnotempty(TargetUsers) and UserIdentityUserName in (UserList))
+| extend TargetIPMatch = isnotempty(TargetIPs) and SourceIpAddress in (IPList)
+| extend TargetUserMatch = isnotempty(TargetUsers) and UserIdentityUserName in (UserList)
+| extend InstanceId = extract(@"instance/(i-[a-fA-F0-9]+)", 1, tostring(Resources))
+| extend ImageId = tostring(parse_json(RequestParameters).instancesSet.items[0].imageId)
+| summarize
+    Events = count(),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated),
+    Accounts = make_set(RecipientAccountId, 5),
+    TargetIPEvents = countif(TargetIPMatch),
+    TargetUserEvents = countif(TargetUserMatch)
+    by EventSource,
+    EventName,
+    ImageId,
+    InstanceId,
+    UserIdentityType,
+    UserIdentityArn,
+    UserIdentityAccessKeyId,
+    SourceIpAddress
+| order by FirstSeen asc
+"""
+# ============================================================
+# EXECUTE READ-ONLY ADX QUERY
+# ============================================================
+assert "TargetIP:string" not in query, "Old parameter name 'TargetIP' still in query."
+try:
+    response = client.execute(database, query, properties=properties)
+except Exception as e:
+    http_response = getattr(e, "http_response", None)
+    print("ADX error:", e)
+    if http_response is not None:
+        print(http_response.text)
+    raise
+# ============================================================
+# PROCESS RESULTS
+# ============================================================
+result_table = response.primary_results[0]
+results = pd.DataFrame(
+    [list(row) for row in result_table],
+    columns=[column.column_name for column in result_table.columns],
+)
+display(results)
+# ============================================================
+# EXPORT RESULTS
+# ============================================================
+output_dir = Path(output_dir)
+output_dir.mkdir(parents=True, exist_ok=True)
+output_file = output_dir / "aws-run-instances.csv"
+results.to_csv(output_file, index=False)
+print(f"Results saved to: {output_file.resolve()}")
+print(f"Rows exported: {len(results)}")
 ```
 
-## DeviceNetworkEvents - URL First
+## Cell $4 - Create CSV Export Archive File
 ```kql
-// Define available time options
-let LookBack = 1d;
-let StartTime = datetime(2026-08-01);
-let EndTime = datetime(2026-08-03);
-// Define tracker and investigation values
-let SubmittedByValue = "<Analyst Name>";
-let ComputerNameValue = "<DeviceName>";
-let UserName = "<AccountName>";
-// Define strings to search for
-let SearchTerms = dynamic([
-    "microsoft",
-    "google"
-]);
-// Search Microsoft Defender network connection telemetry
-DeviceNetworkEvents
-// Relative time option
-| where Timestamp >= ago(LookBack)
-// Alternate fixed time option
-// Comment out the relative time filter above and uncomment this line when needed
-// | where Timestamp between (StartTime .. EndTime)
-// Limit results to activity associated with the specified account
-| where InitiatingProcessAccountName has UserName
-// Limit results to activity associated with the specified system
-| where DeviceName has ComputerNameValue
-// Search network destination and initiating process context for any value in SearchTerms
-| where RemoteUrl has_any (SearchTerms)
-    or RemoteIP has_any (SearchTerms)
-    or InitiatingProcessCommandLine has_any (SearchTerms)
-    or InitiatingProcessFileName has_any (SearchTerms)
-// Sort using the native Timestamp before project removes the field
-// This ensures the newest network activity appears first
-| order by Timestamp desc
-// Format results using the tracker column names and order
-| project
-    // Analyst submitting or documenting the evidence
-    SubmittedBy = SubmittedByValue,
-    // Date this evidence record was added in MM/DD/YYYY format
-    DateAdded = format_datetime(now(), "MM/dd/yyyy"),
-    // Initial review or workflow status
-    StatusTag = "Under Investigation",
-    // Endpoint where the network activity occurred
-    SystemName = DeviceName,
-    // UTC event timestamp including hours, minutes, and seconds
-    // Example: 2026-11-16T19:45:32Z
-    DateTimeUTC = strcat(
-        format_datetime(Timestamp, "yyyy-MM-dd"),
-        "T",
-        format_datetime(Timestamp, "HH"),
-        ":",
-        format_datetime(Timestamp, "mm"),
-        ":",
-        format_datetime(Timestamp, "ss"),
-        "Z"
-    ),
-    // Identifies the telemetry or event type
-    TimestampType = "Network Connection",
-    // Consolidate key network context into a single Activity field with URL first
-    Activity = strcat(
-        "URL: ", RemoteUrl, " | ",
-        "RemoteIP: ", RemoteIP, ":", tostring(RemotePort), " | ",
-        "LocalIP: ", LocalIP, ":", tostring(LocalPort), " | ",
-        "Protocol: ", Protocol, " | ",
-        "Process: ", InitiatingProcessFileName, " (", InitiatingProcessCommandLine, ") | ",
-        "User: ", InitiatingProcessAccountName, " | ",
-        "PID: ", tostring(InitiatingProcessId)
-    ),
-    // Defender table providing the evidence
-    EvidenceSource = "MDE - DeviceNetworkEvents",
-    // Additional evidence details
-    DetailsComments = "",
-    // Placeholder for ATT&CK technique or sub-technique
-    ATTCKAlignment = "",
-    // Placeholder for file size
-    SizeBytes = "",
-    // SHA256 of the initiating process when available
-    Hash = InitiatingProcessSHA256,
-    // Account associated with the initiating process
-    OwnerAccount = InitiatingProcessAccountName,
-    // Placeholder for analyst observations
-    Notes = ""
+import shutil
+shutil.make_archive(
+    f"{hunt_date}-AWS-Hunt",
+    "zip",
+    f"{hunt_date}-AWS-Hunt/"
+)
 ```
