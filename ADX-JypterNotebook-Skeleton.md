@@ -65,7 +65,7 @@ print(f"Output Directory: {output_dir.resolve()}")
 # Execute once per notebook session.
 # ============================================================
 Cluster = “<YOUR CLUSTER URL>”
-database = "SentinelDB"
+database = "<YOUR DATABASE>"
 
 # Authenticate using browser-based organizational login
 credential = InteractiveBrowserCredential()
